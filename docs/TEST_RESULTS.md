@@ -1,5 +1,62 @@
 # Ver.0.01 テスト結果
 
+## 本番受入結果（2026年12月2日、日本時間）
+
+初回公開、通常の手動更新、初回の週次更新が成功した。本番から認証なしで取得した1955～2027年の全73年・1,067件を、内閣府公式CSVと照合し、3回とも日付・名称の差異は0件だった。3回の実行対象は同じ [mainのコミット](https://github.com/gomadaifuku/japan-holiday-data/commit/3db36782e9318891075411e5810efd4c85177328)。
+
+### GitHub Actionsと更新前後の比較
+
+各ジョブ欄はGitHubが記録した成功時刻（JST）。`checkedAt` と `updatedAt` は実際にPagesで配信されたManifestの値を日本時間で示す。
+
+| 本番実行 | build | deploy | verify | checkedAt | updatedAt |
+|---|---|---|---|---|---|
+| [11月26日 初回手動・initial指定](https://github.com/gomadaifuku/japan-holiday-data/actions/runs/45746725797) | 12:06:38 | 12:06:55 | 12:07:11 | 11月26日 12:06:34 | 11月26日 12:06:34 |
+| [11月26日 通常手動・入力なし](https://github.com/gomadaifuku/japan-holiday-data/actions/runs/45785006080) | 17:39:50 | 17:40:10 | 17:40:37 | 11月26日 17:39:42 | 11月26日 12:06:34 |
+| [11月30日 定期・schedule](https://github.com/gomadaifuku/japan-holiday-data/actions/runs/46315097726) | 06:58:46 | 06:59:01 | 06:59:20 | 11月30日 06:58:43 | 11月26日 12:06:34 |
+
+通常更新の直前に公開中のManifest・年別JSON・公式CSV・利用条件JSONを保存した。`gh workflow run update-holidays.yml -R gomadaifuku/japan-holiday-data --ref main` で入力を一切渡さず1回実行し、公開後に同じURLから再取得した。12月2日に定期更新後の本番データも同じ方法で取得した。
+
+3時点とも全体の `dataVersion` は `3fd6224d8be16757b1044175e83ba00eb25385b270eac2af34e059f7f63b2427`。Manifest全項目を比較すると各回で変わったのは `checkedAt` だけだった。全73件の `yearVersions`、年別JSON全ファイルのバイト列、元CSVのバイト列、利用条件JSONのバイト列も一致した。
+
+GitHub APIでワークフローの状態は `active`。mainのcron `15 21 * * 0` は日本時間の月曜06:15で、11月30日の `schedule` イベントのRun作成時刻は06:58:25だった。予定時刻から43分25秒の遅れで実行された。[更新ワークフロー](../.github/workflows/update-holidays.yml)
+
+### 公開URLと全件検証
+
+TLS証明書検証を有効にして、公式CSVと公開ファイルを匿名でGETした。年別URLはManifestから列挙した。生成処理とは別に、CSVを全日付と名称の辞書に変換し、公開JSONから復元した辞書と比較した。日付順の正規化データから全体・年別のSHA-256を再計算した。
+
+| 取得対象 | 実測結果 |
+|---|---|
+| [内閣府CSV](https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv) | HTTP 200、`text/csv`、Shift_JIS、21,538バイト。日本語ヘッダー2列、1,067件 |
+| [manifest.json](https://gomadaifuku.github.io/japan-holiday-data/manifest.json) | HTTP 200、`application/json`、UTF-8（BOMなし）、5,739バイト。範囲・件数・SHA-256一致 |
+| [年別JSONの例](https://gomadaifuku.github.io/japan-holiday-data/holidays/2026.json) | 全73ファイルがHTTP 200、`application/json`、UTF-8（BOMなし）。全日付と名称に過不足なし。各年の計算値・年別 `dataVersion`・Manifestの対応値が一致。最大は2019年の658バイト |
+| JSONスキーマ | Manifestと年別73ファイルが各スキーマv1に適合。独立したJSON Schema Draft 2020-12検証器を使用。重複キーも検査した |
+| [data-license.json](https://gomadaifuku.github.io/japan-holiday-data/data-license.json) | HTTP 200、`application/json`、775バイト。出典、公式CSV・規約URL、加工者・加工内容、非公式表示、MITの対象を確認 |
+| [トップページ](https://gomadaifuku.github.io/japan-holiday-data/) | HTTP 200、`text/html`。日本語での年選択・表示、年別JSONと利用条件のリンクを確認 |
+| [未収録の1954年](https://gomadaifuku.github.io/japan-holiday-data/holidays/1954.json) | HTTP 404 |
+
+### 開発仕様書との突合
+
+| 仕様・受入項目 | 判定と根拠 |
+|---|---|
+| F-001～005 取得・正規化・品質検証 | Runnerで公式CSVを取得。全期間と特例9日を含む原文突合は一致。異常な列・日付・文字コード、空データ、重複、HTTP失敗はテストデータで検出 |
+| F-006～009 年別JSON・変更検知・バージョン・Manifest | 本番3時点の全件・全ハッシュが一致。年追加、既存名称変更、削除の検知・承認と対象年だけの版変更はテストデータで確認 |
+| F-010 配信状況ページ | Chromiumで1280×900と375×812のタッチ表示を確認。日本時間の初期年2026年の18件から2027年の17件へ切り替えられ、横方向のはみ出しはなかった。12月2日は本番を直接開き、両表示でリンクから実際に保存した `2027.json`（528バイト）が匿名GETの応答とバイト単位で一致。TLS検証には一時プロファイルでCloud環境のCAを使用 |
+| F-011～013 定期・手動・公開 | 手動2回と自然発生した週次1回が全ジョブ成功。PagesはPublic・HTTPS強制・GitHub Actions方式。公開URLから匿名GET成功 |
+| F-014 異常時の既存データ保護・可用性 | 初回公開前の通常pushではbuildが失敗し、deployとverifyがスキップされた。既存配信がある場合の通信・検証・保存失敗と前回版の維持はローカル結合テストで確認。[初回指定のない実行](https://github.com/gomadaifuku/japan-holiday-data/actions/runs/45746715344) |
+| F-015～016 ログ・バックアップ・公開後検証 | 3回のジョブ履歴とverify成功を確認。通常Runの `holiday-backup-1`（45,972バイト）のArtifactメタデータとverify記録のSHA-256が一致。各Runでバックアップ検証と公開先の全収録年の照合が成功 |
+| 性能・保守性 | 実測はManifest 16 KiB・年別8 KiBの設計目標内。12月2日にPython 3.12.14で単体・結合・異常系45件を再実行し、全件成功。初回、通常、定期確認、障害・復旧の手順を運用手順書に記載 |
+| セキュリティ・運用コスト | 匿名HTTPSと公開対象の許可リストを確認。リポジトリ書き込み権限を使わず、Pages用の書き込みとOIDCはdeployジョブに限定。公開リポジトリの標準Runner・Pagesを利用。個別の請求明細は調査対象外 |
+| 利用条件・利用側への引継ぎ | README、配信ページ、API仕様、機械可読の利用条件で、内閣府出典、gomadaifukuによる加工、非公式サービス、データのPDL1.0とコードのMITを確認。API仕様に確定URL、スキーマ、年別同期・失敗時の処理を記載。[API仕様](API.md) |
+
+### 未実施・管理者への引継ぎ
+
+- 公式CSVに変更があった場合の本番更新、稼働中の本番への障害注入、過去版への復旧デプロイは未実施。変更・障害・復旧時の検証は下記のテストデータと模擬復旧で行った。バックアップは管理者がArtifactの有効期間内に元のZIPを保存し、verifyに記録されたSHA-256と照合できる。[運用手順](OPERATIONS.md)
+- CloudではバックアップZIPの転送先が許可ドメイン外のため、ZIPの手元での再展開・ハッシュ再計算は未実施。Actionsでの検証結果とGitHubが記録したダイジェストを確認した。
+- スマートフォン実機、Windows実行、Garmin Venu 4実機での通信・保存は未実施。Garmin側では実機上の応答サイズ・メモリ、通信中断、キャッシュの永続化を後続工程で確認する。[API仕様・同期手順](API.md)
+- 管理者による内閣府へのリンク設置連絡の送信状況は未確認。掲載先URLの連絡方法と、月次の運用確認は運用手順書に記載した。[内閣府ホームページへのリンクについて](https://www.cao.go.jp/notice/aboutlink.html)
+
+## 公開前の開発・検証記録（2026年11月25日）
+
 2026年11月25日、Codex CloudのLinux環境とPython 3.12.14で検証した。以下の数値は検証時点の実測で、更新処理の合格条件として固定していない。
 
 | 確認 | 結果 |
@@ -45,21 +102,15 @@ python -m scripts.check_official
 python -m scripts.check_backup
 ```
 
-### GitHubと実端末の検証状況
-
-移行元のGitHub-hosted Ubuntu Runnerで、テスト、内閣府公式CSVの取得・生成、全件突合を確認した。新しいリポジトリでの実行結果は移行後のActionsとPRのChecksで確認する。
-
-本番の手動初回更新、scheduleによる実起動、Pagesデプロイ・公開後verify、過去の正常Runからの復旧は初回公開以降に確認する。開発時の公開予定ManifestはHTTP 404だった。Windows上の実行、公開URLのスマートフォン実機確認、Garmin実機での通信試験は実施していない。初回操作と復旧手順は[運用手順書](OPERATIONS.md)に記載した。
-
 ### 本番公開前の最終レビュー（2026年11月25日）
 
 | 対象 | 確認結果 |
 |---|---|
 | 取得・品質・更新（F-001～009、014） | Codex Cloudで初回フラグと実際の404から公開候補を生成。45件のテストでは不正な応答、初回以外での404、過去データの欠損、削除、保存失敗を含む経路を検証。全件照合とスキーマ検証を再実行 |
 | 表示と非機能要件（F-010） | 生成済みサイトで73年分の表示・曜日・モバイル幅を再確認。出典・加工者・公式規約・非公式表示・プログラムのライセンスを確認。配信元・スキーマv1・ハッシュ計算を維持 |
-| 週次・手動・公開（F-011～013） | actionlint合格。週次は月曜06:15 JST、初回は手動指定、デプロイはmain限定。移行元ではPages設定はworkflow方式、HTTPS有効、github-pages環境はmainのみ許可。新しいリポジトリは初回公開前に改めて設定する。リポジトリへの書き込みを定期処理に要求しない。初回本番実行はレビュー・マージ後 |
+| 週次・手動・公開（F-011～013） | actionlint合格。週次は月曜06:15 JST、初回は手動指定、デプロイはmain限定。移行元ではPages設定はworkflow方式、HTTPS有効、github-pages環境はmainのみ許可。リポジトリへの書き込みを定期処理に要求しない |
 | 障害・ログ・復旧（F-014～015） | 再実行でバックアップを上書きしない構成を確認。模擬API応答とZIPで実際の復旧用シェル処理を検証し、成功したverifyに紐づくArtifact・Releaseからの復元と不一致ZIPの拒否を確認。本番サービスでの復旧は未実施 |
-| 公開後検証（F-016） | ローカルHTTPSで公開後検証コマンドを実行し、全73年の一致、未収録年の404、利用条件JSONのHTTP 200・application/jsonを確認。本番Pagesでの結果は初回のverifyで確認する |
+| 公開後検証（F-016） | ローカルHTTPSで公開後検証コマンドを実行し、全73年の一致、未収録年の404、利用条件JSONのHTTP 200・application/jsonを確認 |
 | 公開対象と認証情報 | 配信ディレクトリの許可ファイル一覧と突合。Git管理対象および公開候補を点検し、秘密鍵・トークン等の既知パターン、認証付きURL、シンボリックリンクを検出しなかった。バックアップ用CSVは公開外 |
 | 許可ドメインと利用条件 | GitHubの対象リポジトリAPI、内閣府利用規約・リンク案内、デジタル庁の公共データ利用規約をHTTPS GETし、全4 URLでHTTP 200。内閣府の適用除外とCSV掲載ページに当該CSVの個別条件の記載は見当たらなかった |
 

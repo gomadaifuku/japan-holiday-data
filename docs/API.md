@@ -1,6 +1,6 @@
 # Japan Holiday Data API v1
 
-日本の祝日・休日を日付から引くための、認証不要の静的JSON APIです。JSONはUTF-8（BOMなし）、メディアタイプは `application/json` です。相対パスはすべてプロジェクトの基本URLを起点とします。Pages既定の基本URLは `https://gomadaifuku.github.io/japan-holiday-data/` です。実際の公開状況は [テスト結果](TEST_RESULTS.md) を参照してください。
+日本の祝日・休日を日付から引くための、認証不要の静的JSON APIです。JSONはUTF-8（BOMなし）、メディアタイプは `application/json` です。本番の基本URLは **`https://gomadaifuku.github.io/japan-holiday-data/`** です。すべてのパスは末尾の `/` を含むこのURLからの相対パスです。受入時には認証なしのHTTPS GETで確認しました。[本番の受入結果](TEST_RESULTS.md)
 
 | HTTPS GET | 取得内容 | サイズ設計目標 |
 | --- | --- | --- |
@@ -10,7 +10,9 @@
 | [data-license.json](https://gomadaifuku.github.io/japan-holiday-data/data-license.json) | 出典、公式CSVのURL、加工者、データの利用条件 | — |
 | [トップページ](https://gomadaifuku.github.io/japan-holiday-data/) | 日本語の配信状況と年選択画面（HTML） | — |
 
-収録年ごとのURLは `holidays/YYYY.json` です。年はManifestの `yearVersions` にある4桁のキーから選んでください。APIにページング、クエリパラメーター、全期間一括JSONはありません。
+収録年ごとのURLは `holidays/YYYY.json` です。年はManifestの `yearVersions` にある4桁のキーから選んでください。配信単位は1年で、全期間一括JSON、ページング、検索用クエリは提供していません。
+
+月間カレンダーでは表示する月の年だけを取得できます。日付は日本の暦日です。たとえば2026年11月23日なら、2026年のファイルの `holidays["11-23"]` で名称を引きます。端末のタイムゾーンで深夜の時刻をUTCに変換すると別日になるため、カレンダーに表示する年・月・日でキーを組み立ててください。
 
 ## JSONを再利用するときの出典・利用条件
 
@@ -36,7 +38,7 @@
 | sourceUrl | string | データ元の公式CSVのHTTPS URL |
 | yearVersions | object | すべての収録年をキー、各年のSHA-256を値とする辞書 |
 
-時刻はISO 8601で、オフセットは `+09:00`（日本時間）です。データが同じ週は `checkedAt` のみ進みます。スキーマの変更は `schemaVersion` で識別します。[Manifestスキーマ](../schemas/manifest.schema.json)
+時刻はISO 8601で、オフセットは `+09:00`（日本時間）です。公式CSVの内容が同一なら、通常更新で `checkedAt` だけが進みます。この時刻は配信元が公式CSVを確認した時刻です。端末自身の最終同期日時は別に記録してください。スキーマの変更は `schemaVersion` で識別します。[Manifestスキーマ](../schemas/manifest.schema.json)
 
 ## 年別JSON
 
@@ -61,12 +63,19 @@
 
 日付順やCSVの文字コードの違い、CSVのHTTPヘッダー、ファイルの整形、取得日時はハッシュ値に影響しません。年別ハッシュを再計算するときはキーにファイルの年とハイフンを付け、完全な日付に戻してください。実装例は [version_manager.py](../scripts/version_manager.py) にあります。
 
-## Garminなどの利用側での同期
+## Garminアプリ側での同期と保存
 
-1. ManifestをGETし、HTTP 200、JSON形式、対応済みの `schemaVersion` を確認します。
-2. 必要な年の `yearVersions["YYYY"]` を取り出し、保存済みの**同じ年の**バージョンと比較します。一致すればその年の再取得を省けます。
-3. 未保存または変更があれば、対応する `holidays/YYYY.json` をGETします。HTTP 200であること、JSONが読み取れること、`year` と `schemaVersion`、`dataVersion`、日付と名称の型を確認します。
-4. すべて一致したときだけ、年別データとそのバージョンを一緒に保存します。通信中断・JSON異常・バージョン不一致のときは、最後に検証した年別データを保持します。
-5. Pagesのキャッシュ反映中はManifestと年別ファイルが異なる世代のことがあります。間隔を空けてManifestからやり直してください。未収録年のHTTP 404や一時的なHTTPエラーを「祝日0件」として保存しないでください。
+1. **起動・月移動**　対象年の検証済みキャッシュがあれば先に表示します。カレンダーの再描画ごとの通信を避け、最終同期から時間がたった場合や未取得年を表示する場合にManifestを確認します。配信側の定期確認は月曜06:15（日本時間）で、手動更新もあります。
+2. **Manifestを取得**　HTTPS GETの成功、JSON形式、対応する整数の `schemaVersion`、`yearVersions` の構造を確認します。対象年のキーがなければ「未収録」です。古い年別キャッシュが残っていても現在の公式データとして表示しないようにします。
+3. **必要な年だけ取得**　`yearVersions["YYYY"]` が保存済みの同じ年のバージョンと一致し、その年のデータも揃っていれば年別GETは不要です。未取得または不一致なら `holidays/YYYY.json` をGETします。別の年だけが変更されたときに、表示中の年を取り直す必要はありません。
+4. **検証してから置換**　取得したJSONの `year` が要求年、`schemaVersion` がManifestと同じ対応版、`dataVersion` が手順2で得た当該年の値であることを確認します。`holidays` はその年に実在するゼロ埋め日付をキー、空でない日本語名称を値とする辞書です。年の全件を検証してから、データとその年のバージョンを一組で永続化します。名称変更・削除も反映されるよう、その年は丸ごと置き換えます。
+5. **表示**　保存済みの年から日付を検索し、日本語の名称をそのまま表示します。オフラインなら利用できるキャッシュと最終同期日時を示し、データがない年には「未取得」または「未収録」と表示します。出典・加工者・規約はアプリの情報画面または同梱文書から参照できるようにします。
 
-ファイルサイズの設計目標はGarmin端末の実測上限ではありません。受信上限、オフライン時の表示、端末での更新間隔はアプリ側で決めます。[Garmin Connect IQ Communications API](https://developer.garmin.com/connect-iq/api-docs/Toybox/Communications.html)
+| 取得時の状態 | アプリ側の扱い |
+| --- | --- |
+| Manifestの取得失敗、タイムアウト、一時的なサーバーエラー | 検証済みキャッシュを保持し、間隔を空けてManifestから再試行する。直前の失敗で最終成功日時を進めない |
+| Manifestにある年のファイルが404、または年別バージョンが不一致 | Pagesのキャッシュ反映ずれや障害の可能性がある。空データとして保存せず、後でManifestと対象年を読み直す |
+| 未対応スキーマ、壊れたJSON、不正な年・日付・名称 | 新データの保存を中止する。対応版の確認または次回の正常な応答まで、直前の検証済みデータを使う |
+| 通信中断・端末の保存容量不足 | データ保存の完了前に新バージョンを書き込まない。年別データとバージョンのどちらかだけが残った場合は次回同期で再取得する |
+
+**実機検証に引き継ぐ項目**　2026年11月26日の本番取得時のサイズはManifestが5,739バイト、2026年の年別JSONが545バイトでした。これは実測例で、最大サイズの保証ではありません。Venu 4でConnect IQのHTTPS通信・JSON受信、展開後のメモリ使用量、端末再起動後のキャッシュ、年越し・通信断・復帰時の表示、再試行間隔と電池への影響を確認してください。Garmin実機による動作確認は後続のアプリ開発工程で行います。[Garmin Connect IQ Communications API](https://developer.garmin.com/connect-iq/api-docs/Toybox/Communications.html)
