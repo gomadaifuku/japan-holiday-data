@@ -5,14 +5,16 @@ Japan Holiday Data は、内閣府が公開する「国民の祝日・休日」�
 
 ## 公開先
 
-GitHub Pagesの標準URLは以下のとおりです。初回の `deploy` ジョブが出力するURLが実際の公開先です。
+2026年11月26日にGitHub Pagesで初回公開しました。以下のURLは認証なしのHTTPS GETで利用できます。
 
-| 用途 | 公開予定URL |
+| 用途 | 本番URL |
 | --- | --- |
 | 配信状況と年別カレンダー | <https://gomadaifuku.github.io/japan-holiday-data/> |
 | 全体・年別の更新情報 | <https://gomadaifuku.github.io/japan-holiday-data/manifest.json> |
 | データの出典・加工者・利用条件 | <https://gomadaifuku.github.io/japan-holiday-data/data-license.json> |
 | 年別の祝日（2026年の例） | <https://gomadaifuku.github.io/japan-holiday-data/holidays/2026.json> |
+
+アプリで利用する場合は、Manifestの `yearVersions` で必要な年を確認し、未取得かバージョンが変わった年だけ `holidays/YYYY.json` を取得します。受入テストでは、通常の手動更新の前後で全73年・1,067件を内閣府CSVと照合し、内容に変更がない場合は `checkedAt` だけが進むことを確認しました。[API仕様と同期手順](docs/API.md) · [本番受入テスト結果](docs/TEST_RESULTS.md)
 
 ## ローカルで試す
 
@@ -28,7 +30,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory public
 
 ## 自動更新
 
-月曜日の06:15（日本時間）にGitHub Actionsが公式CSVを確認します。配信中のManifest・年別ファイルを読み取り、新しいCSVとの全件差分を記録します。レコードの削除を検出すると自動公開を停止します。閲覧者は、トップページの「最終確認日時」からいつ公式CSVを確認したか判断できます。初回公開、削除の承認、停止時の再開、バックアップ・復旧については [運用手順](docs/OPERATIONS.md) を参照してください。
+GitHub Actionsは毎週月曜日06:15（日本時間）に実行する設定です。開始時刻はGitHubの混雑状況により前後することがあります。配信中のManifest・年別ファイルを読み取り、新しいCSVとの全件差分を記録します。レコードの削除を検出すると自動公開を停止します。閲覧者はトップページの「公式データの最終確認」で最後の確認時刻を確認できます。通常の手動更新、削除の承認、週次実行の確認、バックアップ・復旧の手順を掲載しています。[運用手順](docs/OPERATIONS.md)
 
 ## データの出典と利用条件
 
